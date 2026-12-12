@@ -25,7 +25,7 @@ def get_nvidia_llm():
         )
 
     return NVIDIA(
-        model="meta/llama-3.1-8b-instruct"
+        model="nvidia/nemotron-3.5-super-vl-120b-a12b"
     )
 
 

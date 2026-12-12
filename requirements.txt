@@ -1,0 +1,4 @@
+llama-index-core
+llama-index-llms-nvidia
+fastapi
+uvicorn[standard]

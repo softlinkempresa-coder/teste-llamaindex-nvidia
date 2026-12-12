@@ -27,7 +27,10 @@ app = FastAPI(
 # Modelos e clientes
 # ---------------------------------------------------------------------------
 
-TEXT_MODEL = "meta/llama-3.1-8b-instruct"
+# Modelo de texto para agentes/workflows da plataforma acadêmica
+TEXT_MODEL = "nvidia/nemotron-3.5-bolt-e4b"
+
+# Modelo VL (visão + linguagem) da NVIDIA — usado diretamente via OpenAI SDK
 VL_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 VL_BASE_URL = "https://integrate.api.nvidia.com/v1"
 
@@ -37,20 +40,36 @@ PROJECT_STATE: Dict[str, Dict[str, Any]] = {}
 
 
 def get_llm():
+    """Conector LlamaIndex para o endpoint NVIDIA (modelo de texto)."""
     api_key = os.getenv("NVIDIA_API_KEY")
+
     if not api_key:
-        raise RuntimeError("A variável de ambiente NVIDIA_API_KEY não está configurada.")
+        raise RuntimeError(
+            "A variável de ambiente NVIDIA_API_KEY não está configurada."
+        )
+
     if not api_key.startswith("nvapi-"):
-        raise RuntimeError("A NVIDIA_API_KEY não parece ter o formato esperado.")
+        raise RuntimeError(
+            "A NVIDIA_API_KEY não parece ter o formato esperado."
+        )
+
     return NVIDIA(model=TEXT_MODEL)
 
 
 def get_vl_client():
+    """Cliente OpenAI direto para o modelo VL da NVIDIA."""
     api_key = os.getenv("NVIDIA_API_KEY")
+
     if not api_key:
-        raise RuntimeError("A variável de ambiente NVIDIA_API_KEY não está configurada.")
+        raise RuntimeError(
+            "A variável de ambiente NVIDIA_API_KEY não está configurada."
+        )
+
     if not api_key.startswith("nvapi-"):
-        raise RuntimeError("A NVIDIA_API_KEY não parece ter o formato esperado.")
+        raise RuntimeError(
+            "A NVIDIA_API_KEY não parece ter o formato esperado."
+        )
+
     return OpenAI(base_url=VL_BASE_URL, api_key=api_key)
 
 
@@ -65,6 +84,8 @@ def home():
         "message": "Backend LlamaIndex + NVIDIA disponível.",
         "framework": "llama-index + openai-sdk",
         "provider": "NVIDIA",
+        "text_model": TEXT_MODEL,
+        "vl_model": VL_MODEL,
     }
 
 
@@ -79,15 +100,22 @@ def health():
 
 @app.get("/test")
 def test_model():
+    """
+    Valida a conectividade básica com o modelo de texto da NVIDIA
+    através do LlamaIndex.
+    """
     try:
         llm = get_llm()
+
         prompt = (
             "Responde em português claro. "
             "Explica o que é uma monografia académica, "
             "quais são as suas partes principais e "
             "qual é a diferença entre introdução e revisão da literatura."
         )
+
         response = llm.complete(prompt)
+
         return {
             "status": "success",
             "provider": "NVIDIA",
@@ -95,6 +123,7 @@ def test_model():
             "model": llm.model,
             "response": str(response),
         }
+
     except Exception as exc:
         raise HTTPException(
             status_code=502,
@@ -115,8 +144,13 @@ class QuestionRequest(BaseModel):
 
 @app.post("/agent/simple")
 async def simple_agent(request: QuestionRequest):
+    """
+    Executa um agente LlamaIndex com responsabilidade delimitada:
+    apoiar produção de trabalhos académicos em português.
+    """
     try:
         llm = get_llm()
+
         agent = FunctionAgent(
             name="assistente_academico",
             description=(
@@ -134,8 +168,10 @@ async def simple_agent(request: QuestionRequest):
                 "a resposta, diga que não tem informação suficiente."
             ),
         )
+
         handler = agent.run(user_msg=request.question)
         result = await handler
+
         return {
             "status": "success",
             "provider": "NVIDIA",
@@ -145,6 +181,7 @@ async def simple_agent(request: QuestionRequest):
             "question": request.question,
             "response": str(result),
         }
+
     except Exception as exc:
         raise HTTPException(
             status_code=502,
@@ -177,6 +214,11 @@ def vl_analyze(
     image_url: Optional[str] = Form(None),
     image: Optional[UploadFile] = File(None),
 ):
+    """
+    Analisa uma imagem usando o modelo VL da NVIDIA
+    (nvidia/nemotron-3.5-super-vl-120b-a12b) através do OpenAI SDK direto.
+    Aceita imagem por URL ou upload de ficheiro.
+    """
     try:
         client = get_vl_client()
 
@@ -255,6 +297,10 @@ class PPTXCreateRequest(BaseModel):
 
 @app.post("/pptx/create")
 def pptx_create(request: PPTXCreateRequest):
+    """
+    Gera um ficheiro PowerPoint (.pptx) a partir de título e lista de slides.
+    Devolve o ficheiro como download.
+    """
     try:
         prs = Presentation()
 
@@ -312,14 +358,6 @@ def pptx_create(request: PPTXCreateRequest):
 class PesquisaRequest(BaseModel):
     tema: str = Field(..., description="Tema do trabalho académico")
     idioma: str = Field("português", description="Idioma da resposta")
-
-
-class FonteSugerida(BaseModel):
-    autor: str
-    ano: int
-    titulo: str
-    tipo: str  # artigo, livro, tese, relatorio
-    relevancia: str
 
 
 class ResultadoPesquisa(BaseModel):
